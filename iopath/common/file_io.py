@@ -393,8 +393,8 @@ class PathHandler(EventLogger):
                 "This is an async feature. No threads to join because "
                 "`opena` was not used."
             )
+            return True
         self._check_kwargs(kwargs)
-        # pyrefly: ignore [missing-attribute]
         return self._non_blocking_io_manager._join(
             self._get_path_with_cwd(path) if path else None
         )
@@ -412,8 +412,8 @@ class PathHandler(EventLogger):
                 "This is an async feature. No threadpool to close because "
                 "`opena` was not used."
             )
+            return True
         self._check_kwargs(kwargs)
-        # pyrefly: ignore [missing-attribute]
         return self._non_blocking_io_manager._close_thread_pool()
 
     def _copy(

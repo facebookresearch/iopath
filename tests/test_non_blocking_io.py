@@ -346,6 +346,21 @@ class TestNativeIOAsync(unittest.TestCase):
         finally:
             self._pathmgr.async_close()
 
+    def test_async_join_close_without_opena(self) -> None:
+        # `async_join`/`async_close` must be graceful no-ops (returning True)
+        # when `opena` was never called, instead of crashing on the missing
+        # `NonBlockingIOManager`. The `setUp` resets the manager to `None`.
+        self.assertIsNone(
+            self._pathmgr._native_path_handler._non_blocking_io_manager
+        )
+        # Public API: joining a specific path that was never opened asynchronously.
+        _missing = os.path.join(self._tmpdir, "async_missing.txt")
+        self.assertTrue(self._pathmgr.async_join(_missing))
+        # Direct handler-level calls.
+        self.assertTrue(self._pathmgr._native_path_handler._async_join())
+        self.assertTrue(self._pathmgr._native_path_handler._async_close())
+        self.assertTrue(self._pathmgr.async_close())
+
 
 class TestNonBlockingIO(unittest.TestCase):
     _tmpdir: Optional[str] = None
