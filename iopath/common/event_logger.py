@@ -5,6 +5,11 @@ import threading
 from collections.abc import Mapping
 from typing import Any, TypeVar
 
+from iopath.common.operation_logging import (
+    emit_sanitized_event,
+    sanitized_logging_active,
+)
+
 
 try:
     from tmetry.simpleevent import SimpleEventRecord
@@ -57,10 +62,14 @@ class EventLogger:
                 self._writers.append(writer)
 
     def add_key(self, key: str, val: VTYPE) -> None:
+        if sanitized_logging_active():
+            return
         if b_tmetry_available:
             self._event_state.event.set(key, val)
 
     def add_keys(self, kvs: Mapping[str, str | int | bool | float]) -> None:
+        if sanitized_logging_active():
+            return
         if b_tmetry_available:
             self._event_state.event.set_keys(dict(kvs))
 
@@ -99,6 +108,9 @@ class EventLogger:
         return self._enabled
 
     def log_event(self, topic: str | None = None) -> None:
+        if sanitized_logging_active():
+            emit_sanitized_event("io_event")
+            return
         if b_tmetry_available and self._enabled:
             event = self._event_state.event
 

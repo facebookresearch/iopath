@@ -4,7 +4,6 @@
 import base64
 import concurrent.futures
 import errno
-import logging
 import os
 import shutil
 import tempfile
@@ -23,7 +22,10 @@ import portalocker
 from iopath.common.download import download
 from iopath.common.event_logger import EventLogger
 from iopath.common.non_blocking_io import NonBlockingIOManager
+from iopath.common.operation_logging import OperationLogger
 from typing_extensions import Protocol
+
+logger: OperationLogger = OperationLogger(__name__)
 
 
 __all__ = ["LazyPath", "PathManager", "get_cache_dir", "file_lock"]
@@ -57,7 +59,6 @@ def get_cache_dir(cache_dir: str | None = None) -> str:
         assert os.access(cache_dir, os.W_OK)
     except (OSError, AssertionError):
         tmp_dir = os.path.join(tempfile.gettempdir(), "iopath_cache")
-        logger = logging.getLogger(__name__)
         logger.warning(f"{cache_dir} is not accessible! Using {tmp_dir} instead!")
         cache_dir = tmp_dir
     return cache_dir
@@ -214,7 +215,6 @@ class PathHandler(EventLogger):
             if len(kwargs) > 0:
                 raise ValueError(f"Unused arguments: {kwargs}")
         else:
-            logger = logging.getLogger(__name__)
             for k, v in kwargs.items():
                 logger.warning(f"[PathManager] {k}={v} argument ignored")
 
@@ -374,7 +374,6 @@ class PathHandler(EventLogger):
             # will throw a `ValueError`. This generic `_opena` function
             # does not check the kwargs since it may include any `_open`
             # args like `encoding`, `ttl`, `has_user_data`, etc.
-            logger = logging.getLogger(__name__)
             logger.exception(
                 "An exception occurred in `NonBlockingIOManager`. This "
                 "is most likely due to invalid `opena` args. Make sure "
@@ -395,7 +394,6 @@ class PathHandler(EventLogger):
             status (bool): True on success
         """
         if not self._non_blocking_io_manager:
-            logger = logging.getLogger(__name__)
             logger.warning(
                 "This is an async feature. No threads to join because "
                 "`opena` was not used."
@@ -414,7 +412,6 @@ class PathHandler(EventLogger):
             status (bool): True on success
         """
         if not self._non_blocking_io_manager:
-            logger = logging.getLogger(__name__)
             logger.warning(
                 "This is an async feature. No threadpool to close because "
                 "`opena` was not used."
@@ -756,7 +753,6 @@ class NativePathHandler(PathHandler):
         src_path = self._get_path_with_cwd(src_path)
         dst_path = self._get_path_with_cwd(dst_path)
         if os.path.exists(dst_path) and not overwrite:
-            logger = logging.getLogger(__name__)
             logger.error(f"Destination file {dst_path} already exists.")
             return False
 
@@ -764,7 +760,6 @@ class NativePathHandler(PathHandler):
             shutil.copyfile(src_path, dst_path)
             return True
         except Exception as e:
-            logger = logging.getLogger(__name__)
             logger.error(f"Error in file copy - {str(e)}")
             return False
 
@@ -783,7 +778,6 @@ class NativePathHandler(PathHandler):
         src_path = self._get_path_with_cwd(src_path)
         dst_path = self._get_path_with_cwd(dst_path)
         if os.path.exists(dst_path):
-            logger = logging.getLogger(__name__)
             logger.error(f"Destination file {dst_path} already exists.")
             return False
 
@@ -791,7 +785,6 @@ class NativePathHandler(PathHandler):
             shutil.move(src_path, dst_path)
             return True
         except Exception as e:
-            logger = logging.getLogger(__name__)
             logger.error(f"Error in move operation - {str(e)}")
             return False
 
@@ -809,7 +802,6 @@ class NativePathHandler(PathHandler):
         self._check_kwargs(kwargs)
         src_path = self._get_path_with_cwd(src_path)
         dst_path = self._get_path_with_cwd(dst_path)
-        logger = logging.getLogger(__name__)
         if not os.path.exists(src_path):
             logger.error(f"Source path {src_path} does not exist")
             return False
@@ -907,7 +899,6 @@ class HTTPURLHandler(PathHandler):
             or path not in self.cache_map
             or not os.path.exists(self.cache_map[path])
         ):
-            logger = logging.getLogger(__name__)
             parsed_url = urlparse(path)
             url_path_parts = [
                 part
@@ -1008,7 +999,6 @@ class OneDrivePathHandler(HTTPURLHandler):
         This implementation downloads the remote resource and caches it locally.
         The resource will only be downloaded if not previously requested.
         """
-        logger = logging.getLogger(__name__)
         direct_url = self.create_one_drive_direct_download(path)
 
         logger.info(f"URL {path} mapped to direct download link {direct_url}")
@@ -1091,7 +1081,6 @@ class PathManager:
             try:
                 handler.log_event()
             except Exception:
-                logger = logging.getLogger(__name__)
                 logger.exception(
                     "An exception occurred in telemetry logging."
                     "Disabling telemetry to prevent further exceptions."
@@ -1574,7 +1563,6 @@ class PathManager:
             handler (PathHandler)
             allow_override (bool): allow overriding existing handler for prefix
         """
-        logger = logging.getLogger(__name__)
         assert isinstance(handler, PathHandler), handler
 
         # Allow override of `NativePathHandler` which is automatically
