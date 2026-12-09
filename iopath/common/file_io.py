@@ -572,6 +572,7 @@ class NativeAsyncReader(IOBase):
         self._callback_after_file_close = callback_after_file_close
         self._kwargs: Any = kwargs
 
+    # pyrefly: ignore [bad-override]
     async def read(self) -> bytes | str:
         # pyrefly: ignore [no-matching-overload]
         async with aiofiles.open(
@@ -579,6 +580,7 @@ class NativeAsyncReader(IOBase):
         ) as fp:
             return await fp.read()
 
+    # pyrefly: ignore [bad-override]
     def write(self) -> None:
         raise NotImplementedError()
 

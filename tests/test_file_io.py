@@ -397,6 +397,7 @@ class TestHTTPIO(unittest.TestCase):
             with self._pathmgr.open(self._remote_uri, "rb") as f:
                 self.assertTrue(os.path.exists(f.name))
                 self.assertTrue(os.path.isfile(f.name))
+                # pyrefly: ignore [incompatible-comparison]
                 self.assertTrue(f.read() != "")
 
     def test_open_writes(self) -> None:
@@ -414,6 +415,7 @@ class TestHTTPIO(unittest.TestCase):
             path_manager.register_handler(HTTPURLHandler())
             with path_manager.open(self._remote_uri, "rb") as f:
                 self.assertTrue(os.path.isfile(f.name))
+                # pyrefly: ignore [incompatible-comparison]
                 self.assertTrue(f.read() != "")
 
     def test_bad_args(self) -> None:
