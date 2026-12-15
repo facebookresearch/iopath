@@ -838,8 +838,9 @@ class NativePathHandler(PathHandler):
         try:
             os.makedirs(path, exist_ok=True)
         except OSError as e:
-            # EEXIST it can still happen if multiple processes are creating the dir
-            if e.errno != errno.EEXIST:
+            # EEXIST it can still happen if multiple processes are creating the dir,
+            # but not when the path is an existing file.
+            if e.errno != errno.EEXIST or not os.path.isdir(path):
                 raise
 
     def _rm(self, path: str, **kwargs: Any) -> None:
