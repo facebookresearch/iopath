@@ -159,6 +159,14 @@ class TestNativeIO(unittest.TestCase):
         self._pathmgr.mkdirs(new_dir_path)
         self.assertTrue(self._pathmgr.exists(new_dir_path))
 
+    def test_mkdirs_with_cwd(self) -> None:
+        self._pathmgr.set_cwd(self._tmpdir)
+        self.addCleanup(self._pathmgr.set_cwd, None)
+        relative = os.path.join(str(uuid.uuid4()), "nested")
+        self._pathmgr.mkdirs(relative)
+        self.assertTrue(self._pathmgr.isdir(relative))
+        self.assertTrue(os.path.isdir(os.path.join(self._tmpdir, relative)))
+
     def test_copy(self) -> None:
         _tmpfile_2 = self._tmpfile + "2"
         _tmpfile_2_contents = "something else"

@@ -835,6 +835,7 @@ class NativePathHandler(PathHandler):
 
     def _mkdirs(self, path: str, **kwargs: Any) -> None:
         self._check_kwargs(kwargs)
+        path = self._get_path_with_cwd(path)
         try:
             os.makedirs(path, exist_ok=True)
         except OSError as e:
