@@ -159,6 +159,18 @@ class TestNativeIO(unittest.TestCase):
         self._pathmgr.mkdirs(new_dir_path)
         self.assertTrue(self._pathmgr.exists(new_dir_path))
 
+    def test_mkdirs_existing_dir(self) -> None:
+        self._pathmgr.mkdirs(self._tmpdir)  # no error
+        self.assertTrue(self._pathmgr.isdir(self._tmpdir))
+
+    def test_mkdirs_existing_file(self) -> None:
+        # A file is not a directory: mkdirs must not report success.
+        with self.assertRaises(FileExistsError):
+            self._pathmgr.mkdirs(self._tmpfile)
+        with self.assertRaises(OSError):
+            self._pathmgr.mkdirs(os.path.join(self._tmpfile, "sub"))
+        self.assertTrue(self._pathmgr.isfile(self._tmpfile))
+
     def test_copy(self) -> None:
         _tmpfile_2 = self._tmpfile + "2"
         _tmpfile_2_contents = "something else"
