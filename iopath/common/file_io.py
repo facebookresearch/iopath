@@ -877,8 +877,10 @@ class HTTPURLHandler(PathHandler):
 
     MAX_FILENAME_LEN = 250
 
-    def __init__(self) -> None:
+    def __init__(self, *, progress: bool = True) -> None:
+        """Set progress to False to disable the download progress bar."""
         super().__init__()
+        self._progress = progress
         self.cache_map: dict[str, str] = {}
 
     def _get_supported_prefixes(self) -> list[str]:
@@ -933,7 +935,12 @@ class HTTPURLHandler(PathHandler):
             with file_lock(cached_path):
                 if not os.path.isfile(cached_path):
                     logger.info(f"Downloading {path} ...")
-                    cached_path = download(path, os.fspath(dirname), filename=filename)
+                    cached_path = download(
+                        path,
+                        os.fspath(dirname),
+                        filename=filename,
+                        progress=self._progress,
+                    )
             logger.info(f"URL {path} cached in {cached_path}")
             self.cache_map[path] = cached_path
         return self.cache_map[path]

@@ -7,10 +7,12 @@ import logging
 import os
 import shutil
 import types
+from contextlib import nullcontext
 from datetime import timedelta
 from functools import partial
 from typing import Any, IO
 
+import tqdm
 from iopath.common.file_io import file_lock, get_cache_dir, PathHandler
 
 
@@ -100,17 +102,21 @@ class S3PathHandler(PathHandler):
         cache_dir: str | None = None,
         profile: str | None = "saml",
         transfer_config_kwargs: dict[str, Any] | None = None,
+        *,
+        progress: bool = False,
     ) -> None:
         """
         Args:
             cache_dir (str): Local filesystem directory to use for caching. If None,
                 uses default from `file_io.get_cache_dir()`.
+            progress (bool): Show a progress bar when downloading to the local cache.
             transfer_config_kwargs (dict): Settings for boto3.s3.transfer.TransferConfig.
                 Used to specify settings for multipart transfers.
                 See https://boto3.amazonaws.com/v1/documentation/api/latest/guide/s3.html for details.
         """
         self.cache_dir = cache_dir
         self.profile = profile
+        self._progress = progress
         # pyre-fixme[21]: Could not find module `boto3.s3.transfer`.
         from boto3.s3.transfer import TransferConfig
 
@@ -226,27 +232,23 @@ class S3PathHandler(PathHandler):
             raise NotImplementedError(
                 "S3PathHandler does not currently support downloading directories"
             )
-        assert self._isfile(path)
-
         local_path = self._local_cache_path(path)
         with file_lock(local_path):
+            response = self._head_object(path)
+            assert response is not None
             if os.path.exists(local_path):
-                # If local object's last modified time is *after* remote object's last modified
-                # time, do not use the cache.  Instead, redownload.
-                response = self._head_object(path)
-                if response is not None:
-                    remote_dt = response["LastModified"]
-                    local_dt = dt.datetime.fromtimestamp(
-                        os.path.getmtime(local_path)
-                    ).astimezone()
-                    # NOTE: may consider still avoid cache if times are close, to avoid a race condition.
-                    # Currently, a lengthy download of a very recent but stale file would have a late
-                    # local last modified timestamp, and would be improperly used.
-                    # Better fix: set last modified time via the remote object's last modified time,
-                    # in download_file().
-                    if (local_dt - remote_dt) > dt.timedelta(minutes=0):
-                        logger.info(f"URL {path} was already cached in {local_path}")
-                        return local_path
+                remote_dt = response["LastModified"]
+                local_dt = dt.datetime.fromtimestamp(
+                    os.path.getmtime(local_path)
+                ).astimezone()
+                # NOTE: may consider still avoid cache if times are close, to avoid a race condition.
+                # Currently, a lengthy download of a very recent but stale file would have a late
+                # local last modified timestamp, and would be improperly used.
+                # Better fix: set last modified time via the remote object's last modified time,
+                # in download_file().
+                if (local_dt - remote_dt) > dt.timedelta(minutes=0):
+                    logger.info(f"URL {path} was already cached in {local_path}")
+                    return local_path
 
             logger.info(f"Caching {path} ...")
             tmp = local_path + ".tmp"
@@ -258,9 +260,23 @@ class S3PathHandler(PathHandler):
             bucket, s3_path = self._parse_uri(path)
             client = self._get_client(bucket)
             try:
-                response = client.download_file(
-                    bucket, s3_path, tmp, Config=self.transfer_config
-                )
+                with (
+                    tqdm.tqdm(
+                        total=response.get("ContentLength"),
+                        unit="B",
+                        unit_scale=True,
+                        desc=os.path.basename(s3_path),
+                    )
+                    if self._progress
+                    else nullcontext()
+                ) as bar:
+                    client.download_file(
+                        bucket,
+                        s3_path,
+                        tmp,
+                        Config=self.transfer_config,
+                        Callback=bar.update if bar is not None else None,
+                    )
 
                 # First download to tmp, then move it, because move is
                 # (almost?) atomic when src and dst are in the same file

@@ -320,7 +320,7 @@ class TestHTTPIO(unittest.TestCase):
 
     @contextmanager
     def _patch_download(self) -> Generator[None, None, None]:
-        def fake_download(url: str, dir: str, *, filename: str) -> str:
+        def fake_download(url: str, dir: str, *, filename: str, progress: bool) -> str:
             dest = os.path.join(dir, filename)
             with open(dest, "w") as f:
                 f.write("test")
@@ -341,6 +341,19 @@ class TestHTTPIO(unittest.TestCase):
         if os.path.exists(cls._cache_dir):
             shutil.rmtree(cls._cache_dir)
         os.makedirs(cls._cache_dir, exist_ok=True)
+
+    def test_download_progress(self) -> None:
+        for handler, expected in [
+            (HTTPURLHandler(), True),
+            (HTTPURLHandler(progress=False), False),
+        ]:
+            with (
+                self.subTest(progress=expected),
+                tempfile.TemporaryDirectory() as cache,
+            ):
+                with patch.object(file_io, "download") as download:
+                    handler._get_local_path("https://example.org/file", cache_dir=cache)
+                    self.assertIs(download.call_args.kwargs["progress"], expected)
 
     def test_get_local_path(self) -> None:
         with self._patch_download():

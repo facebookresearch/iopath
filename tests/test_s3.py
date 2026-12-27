@@ -1,7 +1,10 @@
 # Copyright (c) Facebook, Inc. and its affiliates. All Rights Reserved.
 
+import datetime as dt
 import io
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from iopath.common.file_io import PathManager
@@ -22,6 +25,45 @@ def test_bucket_defined():
         test_bucket != "TEST_BUCKET_NAME_REPLACE_ME"
         and test_rel_path != "TEST_REL_PATH_REPLACE_ME"
     )
+
+
+@unittest.skipIf(not boto3, "Requires boto3 install")
+class TestS3Progress(unittest.TestCase):
+    def test_download_progress(self):
+        def download(bucket, key, dest, **kwargs):
+            Path(dest).write_bytes(b"test")
+            if kwargs.get("Callback"):
+                kwargs["Callback"](4)
+
+        for progress in [False, True]:
+            with (
+                self.subTest(progress=progress),
+                tempfile.TemporaryDirectory() as cache,
+            ):
+                handler = S3PathHandler(cache_dir=cache, progress=progress)
+                with (
+                    patch.object(handler, "_get_client") as get_client,
+                    patch("tqdm.tqdm") as bar,
+                ):
+                    client = get_client.return_value
+                    client.head_object.return_value = {
+                        "ContentLength": 4,
+                        "LastModified": dt.datetime.fromtimestamp(0, dt.timezone.utc),
+                    }
+                    client.download_file.side_effect = download
+                    uri = "s3://bucket/file"
+                    local = handler._get_local_path(uri)
+                    self.assertEqual(Path(local).read_bytes(), b"test")
+                    self.assertEqual(handler._get_local_path(uri), local)
+                    client.download_file.assert_called_once()
+                    if progress:
+                        bar.assert_called_once()
+                        self.assertEqual(bar.call_args.kwargs["total"], 4)
+                        bar.return_value.__enter__.return_value.update.assert_called_once_with(
+                            4
+                        )
+                    else:
+                        bar.assert_not_called()
 
 
 @unittest.skipIf(not boto3, "Requires boto3 install")
