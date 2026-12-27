@@ -16,6 +16,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from tempfile import TemporaryDirectory
 from typing import NamedTuple
+from unittest.mock import patch
 
 from iopath.common.azure_blob import (
     AzureBlobPathHandler,
@@ -59,6 +60,56 @@ class TestContext(NamedTuple):
 
     def __enter__(self) -> None:
         pass
+
+
+class TestAzureTextIO(unittest.TestCase):
+    uri = "az://account/container/file"
+
+    def test_text_read(self) -> None:
+        handler = AzureBlobPathHandler()
+        with patch.object(handler, "_get_client") as get_client:
+            client = get_client.return_value.get_blob_client.return_value
+            chunks = client.download_blob.return_value.chunks
+            chunks.return_value = iter([b"caf\xc3", b"\xa9\r", b"\nend"])
+            with handler._open(self.uri, "r", encoding="utf-8") as stream:
+                self.assertEqual(stream.readline(), "caf\xe9\n")
+                self.assertEqual(stream.read(), "end")
+            self.assertTrue(stream.closed)
+
+            chunks.return_value = iter([b"\xff"])
+            with handler._open(
+                self.uri, "rt", encoding="ascii", errors="replace"
+            ) as stream:
+                self.assertEqual(stream.read(), "\ufffd")
+
+    @unittest.skipIf(not azure_blob, "Requires azure-blob-storage install")
+    def test_text_write(self) -> None:
+        handler = AzureBlobPathHandler()
+        blocks = []
+
+        def stage(block_id, stream, size):
+            blocks.append(stream.read(size))
+
+        with patch.object(handler, "_get_client") as get_client:
+            client = get_client.return_value.get_blob_client.return_value
+            client.stage_block.side_effect = stage
+            with handler._open(
+                self.uri, "wt", encoding="utf-8", newline="\r\n"
+            ) as stream:
+                stream.write("caf\xe9\n")
+                stream.flush()
+                stream.write("end")
+            stream.close()
+            self.assertTrue(stream.closed)
+            self.assertEqual(b"".join(blocks), b"caf\xc3\xa9\r\nend")
+            client.commit_block_list.assert_called_once()
+
+    def test_invalid_text_options(self) -> None:
+        handler = AzureBlobPathHandler()
+        with self.assertRaises(ValueError):
+            handler._open(self.uri, "r", buffering=0)
+        with self.assertRaises(ValueError):
+            handler._open(self.uri, "rb", encoding="utf-8")
 
 
 @unittest.skipIf(not azure_blob, "Requires azure-blob-storage install")

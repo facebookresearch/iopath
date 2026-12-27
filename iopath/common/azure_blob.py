@@ -169,9 +169,6 @@ class AzureBlobReader(io.RawIOBase):
     def truncate(self, size: int | None) -> int:
         raise io.UnsupportedOperation()
 
-    def close(self) -> None:
-        pass
-
 
 class AzureBlobWriter(io.RawIOBase):
     """
@@ -239,11 +236,16 @@ class AzureBlobWriter(io.RawIOBase):
     def readinto(self, stream) -> None:
         raise io.UnsupportedOperation()
 
-    def writeable(self) -> bool:
+    def writable(self) -> bool:
         return True
+
+    def writeable(self) -> bool:
+        return self.writable()
 
     # pyre-ignore[2]: b is any bytes-like object
     def write(self, b) -> int:
+        if self.closed:
+            raise ValueError("write to closed file")
         return self._append_to_chunk(b)
 
     # pyrefly: ignore [bad-override]
@@ -271,9 +273,12 @@ class AzureBlobWriter(io.RawIOBase):
         self._client.stage_block(block_id, self._chunk, block_length)
         # pyrefly: ignore [missing-attribute]
         self._blocks.append(azure_blob.BlobBlock(block_id=block_id))
+        self._chunk = None
 
     def close(self) -> None:
-        self.flush()
+        if self.closed:
+            return
+        super().close()
         if self._blocks:
             logger = logging.getLogger(__name__)
             logger.info(
@@ -547,14 +552,19 @@ class AzureBlobPathHandler(PathHandler):
         path: str,
         mode: str = "rb",
         buffering: int = -1,
+        *,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
         **kwargs: Any,
     ) -> IO[str] | IO[bytes]:
         """
         Open a stream to a URI, similar to the built-in `open`.
         Args:
             path (str): A URI supported by this PathHandler
-            mode (str): Specifies the mode in which the file is opened. It defaults
-                to 'r'.
+            mode (str): Read or write in binary (rb, wb) or text (r, rt, w, wt)
+                mode. Defaults to rb.
+            encoding, errors, newline: Text options passed to io.TextIOWrapper.
             buffering (int): An optional integer used to set the buffering policy.
                 Pass 0 to switch buffering off and an integer >= 1 to indicate the
                 size in bytes of a fixed-size chunk buffer. When no buffering
@@ -564,7 +574,13 @@ class AzureBlobPathHandler(PathHandler):
             file: a file-like object.
         """
         self._check_kwargs(kwargs)
-        assert mode in ("rb", "wb"), "Supported modes: rb, wb"
+        if mode not in ("rb", "wb", "r", "rt", "w", "wt"):
+            raise ValueError("Invalid mode: " + mode)
+        binary = "b" in mode
+        if binary and any(arg is not None for arg in (encoding, errors, newline)):
+            raise ValueError("Text options are not supported in binary mode")
+        if not binary and buffering == 0:
+            raise ValueError("Cannot use unbuffered text I/O")
 
         chunk_size = buffering if buffering > 0 else self.DEFAULT_CHUNK_SIZE
 
@@ -578,14 +594,20 @@ class AzureBlobPathHandler(PathHandler):
         logger = logging.getLogger(__name__)
         logger.info("Opening blob: path=%s, mode=%s", path, mode)
 
-        if "r" in mode:
-            # pyre-fixme[7]: Incompatible return type
-            return AzureBlobReader(blob_client, chunk_size)
-        if "w" in mode:
-            # pyre-fixme[7]: Incompatible return type
-            return AzureBlobWriter(blob_client, chunk_size)
-
-        raise ValueError("Invalid mode: " + mode)
+        stream = (
+            AzureBlobReader(blob_client, chunk_size)
+            if "r" in mode
+            else AzureBlobWriter(blob_client, chunk_size)
+        )
+        if binary:
+            return stream
+        return io.TextIOWrapper(
+            stream,
+            encoding=encoding,
+            errors=errors,
+            newline=newline,
+            line_buffering=buffering == 1,
+        )
 
     def _mkdirs(self, path: str, **kwargs: Any) -> None:
         """
