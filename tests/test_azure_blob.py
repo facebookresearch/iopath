@@ -14,8 +14,9 @@ import unittest
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
-from tempfile import TemporaryDirectory
+from tempfile import gettempdir, TemporaryDirectory
 from typing import NamedTuple
+from unittest.mock import patch
 
 from iopath.common.azure_blob import (
     AzureBlobPathHandler,
@@ -59,6 +60,32 @@ class TestContext(NamedTuple):
 
     def __enter__(self) -> None:
         pass
+
+
+class TestAzureCache(unittest.TestCase):
+    def test_default_cache(self) -> None:
+        uri = "az://account/container/file"
+        with patch.dict(os.environ):
+            os.environ.pop("FVCORE_CACHE", None)
+            path = AzureBlobPathHandler()._local_cache_path(uri)
+            self.assertEqual(path, AzureBlobPathHandler()._local_cache_path(uri))
+            root = os.path.dirname(os.path.dirname(path))
+            self.assertEqual(os.path.dirname(root), gettempdir())
+            self.assertTrue(os.path.isdir(root))
+            self.assertEqual(os.path.basename(path), "file")
+
+    def test_configured_cache(self) -> None:
+        uri = "az://account/container/file"
+        with TemporaryDirectory() as env_dir, TemporaryDirectory() as explicit_dir:
+            with patch.dict(os.environ, FVCORE_CACHE=env_dir):
+                self.assertEqual(
+                    AzureBlobPathHandler()._local_cache_path(uri),
+                    os.path.join(env_dir, "blob_cache", "file"),
+                )
+                self.assertEqual(
+                    AzureBlobPathHandler(cache_dir=explicit_dir)._local_cache_path(uri),
+                    os.path.join(explicit_dir, "blob_cache", "file"),
+                )
 
 
 @unittest.skipIf(not azure_blob, "Requires azure-blob-storage install")

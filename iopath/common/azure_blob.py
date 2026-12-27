@@ -13,6 +13,8 @@ import time
 from abc import abstractmethod
 from collections.abc import Iterator
 from datetime import datetime
+from functools import lru_cache
+from tempfile import TemporaryDirectory
 from types import TracebackType
 from typing import Any, IO
 
@@ -293,6 +295,12 @@ class AzureBlobWriter(io.RawIOBase):
         self.close()
 
 
+@lru_cache(maxsize=1)
+def _temporary_cache() -> TemporaryDirectory:
+    # Keep the directory alive even if the handler that created it is discarded.
+    return TemporaryDirectory(prefix="iopath-")
+
+
 class AzureBlobPathHandler(PathHandler):
     """
     Support for Microsoft Azure Blob Storage
@@ -312,7 +320,8 @@ class AzureBlobPathHandler(PathHandler):
             token_provider (AzureBlobTokenProvider): provider used to generate SAS tokens
                 for authenticating with Blob Storage.
             cache_dir (str): Local filesystem directory to use for caching. If None,
-                uses default from `file_io.get_cache_dir()`.
+                uses FVCORE_CACHE if set, otherwise a temporary directory
+                shared by Azure handlers for the lifetime of the process.
         """
         self.token_provider: AzureBlobTokenProvider = (
             token_provider or EnvironmentTokenProvider()
@@ -465,15 +474,18 @@ class AzureBlobPathHandler(PathHandler):
             in a cache directory.
         """
         _, _, blob = self._parse_uri(path)
-        return os.path.join(get_cache_dir(self.cache_dir), self.CACHE_SUBDIR_NAME, blob)
+        cache_dir = self.cache_dir
+        if cache_dir is None and "FVCORE_CACHE" not in os.environ:
+            cache_dir = _temporary_cache().name
+        return os.path.join(get_cache_dir(cache_dir), self.CACHE_SUBDIR_NAME, blob)
 
     def _get_local_path(self, path: str, force: bool = False, **kwargs: Any) -> str:
         """
         Get a filepath which is compatible with native Python I/O such as `open`
         and `os.path`.
         If URI points to a remote resource, this function may download and cache
-        the resource to local disk. In this case, the cache stays on filesystem
-        (under `file_io.get_cache_dir()`) and will be used by a different run.
+        the resource to local disk. Set cache_dir or FVCORE_CACHE to reuse
+        the cache across runs.
         Therefore this function is meant to be used with read-only resources.
         Args:
             path (str): A URI supported by this PathHandler
