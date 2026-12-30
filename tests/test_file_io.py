@@ -20,6 +20,7 @@ from iopath.common.file_io import (
     HTTPURLHandler,
     LazyPath,
     OneDrivePathHandler,
+    PathHandler,
     PathManager,
     PathManagerFactory,
 )
@@ -457,6 +458,43 @@ class TestHTTPIO(unittest.TestCase):
             self.assertTrue(self._pathmgr.exists(local_path))
 
         self._pathmgr.rm(local_path)
+
+
+class _PrefixHandler(PathHandler):
+    def __init__(self, *prefixes: str) -> None:
+        super().__init__()
+        self._prefixes = list(prefixes)
+
+    def _get_supported_prefixes(self) -> list[str]:
+        return self._prefixes
+
+
+class TestRegisterHandler(unittest.TestCase):
+    def test_failed_registration_registers_no_prefix(self) -> None:
+        for prefixes in [
+            ("demo://new/", "demo://taken/"),
+            ("demo://taken/", "demo://new/"),
+        ]:
+            with self.subTest(prefixes=prefixes):
+                pathmgr = PathManager()
+                fallback = pathmgr.get_path_handler("demo://new/file")
+                taken = _PrefixHandler("demo://taken/")
+                pathmgr.register_handler(taken)
+
+                with self.assertRaises(KeyError):
+                    pathmgr.register_handler(
+                        _PrefixHandler(*prefixes), allow_override=False
+                    )
+                self.assertIs(pathmgr.get_path_handler("demo://new/file"), fallback)
+                self.assertIs(pathmgr.get_path_handler("demo://taken/file"), taken)
+
+    def test_override_registers_every_prefix(self) -> None:
+        pathmgr = PathManager()
+        pathmgr.register_handler(_PrefixHandler("demo://taken/"))
+        handler = _PrefixHandler("demo://new/", "demo://taken/")
+        pathmgr.register_handler(handler, allow_override=True)
+        self.assertIs(pathmgr.get_path_handler("demo://new/file"), handler)
+        self.assertIs(pathmgr.get_path_handler("demo://taken/file"), handler)
 
 
 class TestLazyPath(unittest.TestCase):

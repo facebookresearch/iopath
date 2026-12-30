@@ -1579,12 +1579,15 @@ class PathManager:
                 )
             return
 
+        # Register into a copy, so a KeyError below leaves no prefix of `handler`
+        # registered.
+        path_handlers = OrderedDict(self._path_handlers)
         for prefix in handler._get_supported_prefixes():
-            if prefix not in self._path_handlers:
-                self._path_handlers[prefix] = handler
+            if prefix not in path_handlers:
+                path_handlers[prefix] = handler
                 continue
 
-            old_handler_type = type(self._path_handlers[prefix])
+            old_handler_type = type(path_handlers[prefix])
             if allow_override:
                 # if using the global PathManager, show the warnings
                 if self == g_pathmgr:
@@ -1600,7 +1603,7 @@ class PathManager:
                         "To avoid such conflicts, create a project-specific PathManager "
                         "instead."
                     )
-                self._path_handlers[prefix] = handler
+                path_handlers[prefix] = handler
             else:
                 raise KeyError(
                     f"[PathManager] Prefix '{prefix}' already registered by {old_handler_type}!"
@@ -1609,7 +1612,7 @@ class PathManager:
         # Sort path handlers in reverse order so longer prefixes take priority,
         # eg: http://foo/bar before http://foo
         self._path_handlers = OrderedDict(
-            sorted(self._path_handlers.items(), key=lambda t: t[0], reverse=True)
+            sorted(path_handlers.items(), key=lambda t: t[0], reverse=True)
         )
 
     def set_strict_kwargs_checking(self, enable: bool) -> None:
