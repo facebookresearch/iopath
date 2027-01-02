@@ -853,9 +853,8 @@ class NativePathHandler(PathHandler):
             self._cwd = None
             return True
 
-        # Make sure path is a valid Unix path
-        if not os.path.exists(path):
-            raise ValueError(f"{path} is not a valid Unix path")
+        if not os.path.isdir(path):
+            raise ValueError(f"{path} is not a directory")
         # Make sure path is an absolute path
         if not os.path.isabs(path):
             raise ValueError(f"{path} is not an absolute path")
@@ -1532,7 +1531,7 @@ class PathManager:
 
         Args:
             path (str) or None: A URI supported by this PathHandler. Must be a valid
-                absolute Unix path or None to set the cwd to None.
+                absolute directory path or None to clear the cwd.
 
         Returns:
             bool: true if cwd was set without errors
