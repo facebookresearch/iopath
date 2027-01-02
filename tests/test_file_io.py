@@ -223,6 +223,10 @@ class TestNativeIO(unittest.TestCase):
         self._pathmgr.set_cwd(self._tmpdir)
         self.assertTrue(self._pathmgr.isfile(self._filename))
 
+        with self.assertRaises(ValueError):
+            self._pathmgr.set_cwd(self._tmpfile)
+        self.assertTrue(self._pathmgr.isfile(self._filename))
+
         # Set cwd to None
         self._pathmgr.set_cwd(None)
         self.assertFalse(self._pathmgr.isfile(self._filename))
